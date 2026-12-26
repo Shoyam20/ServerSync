@@ -55,6 +55,10 @@ def fresh():
     db.run(read(r"sql\ecommerce_db.sql"))
     sql("INSERT INTO users (name,email,password) VALUES ('a','a@x.com','secret1'),('b','b@x.com','secret1'),"
         "('c','c@x.com','secret1')")
+    sql("INSERT INTO addresses (user_id,first_name,last_name,phone,line1,city,state_id,pincode,address_type,is_default) VALUES "
+        "(1,'A','A','9876543210','1 Road','Dehradun',27,'248001','HOME',1),"
+        "(2,'B','B','9876543210','2 Road','Dehradun',27,'248001','HOME',1),"
+        "(3,'C','C','9876543210','3 Road','Dehradun',27,'248001','HOME',1)")
 
 def cart(user, items):
     """ACTIVE cart for `user` with items [(product_id, qty)]"""

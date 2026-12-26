@@ -39,7 +39,7 @@ int main(int argc, char** argv) {
         int uid = atoi(argv[i + 1]);
         threads.emplace_back([&res, i, uid] {
             mysql_thread_init();
-            res[i] = do_checkout(uid);
+            res[i] = do_checkout(uid, uid);
             mysql_thread_end();
         });
     }
