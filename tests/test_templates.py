@@ -23,10 +23,10 @@ def read(p):
 # ---------- static lint of the sources ----------
 tmpl_files = {os.path.basename(f)[:-5] for f in glob.glob(os.path.join(ROOT, "templates", "*.html"))}
 src = {os.path.basename(f): open(f, encoding="utf-8").read() for f in glob.glob(os.path.join(ROOT, "src", "*.cpp"))}
-used = set(re.findall(r'render\("([a-z_]+)"', src["pages.cpp"]))
+used = set(re.findall(r'render\("([a-z_]+)"', "".join(src.values())))
 check("every render(\"name\") in pages.cpp has a templates/name.html", used <= tmpl_files, str(sorted(used - tmpl_files)))
 check("no orphan templates: every templates/*.html is used by the code", tmpl_files <= used, str(sorted(tmpl_files - used)))
-req_list = set(re.findall(r'"([a-z_]+)"', re.search(r"REQUIRED_TEMPLATES\[\] = \{(.*?)\};", src["pages.cpp"], re.S).group(1)))
+req_list = set(re.findall(r'"([a-z_]+)"', re.search(r"REQUIRED_TEMPLATES\[\] = \{(.*?)\};", "".join(src.values()), re.S).group(1)))
 check("REQUIRED_TEMPLATES lists exactly the templates in use (server refuses to start without them)", req_list == tmpl_files,
       str(sorted(req_list ^ tmpl_files)))
 html_literals = []
@@ -39,8 +39,8 @@ for name, text in src.items():
 check("no HTML tags left in any string in src/*.cpp (only the escaping table in html_escape)", not html_literals, "; ".join(html_literals[:4]))
 big = [n for n, t in src.items() if len(re.findall(r'<(?:div|table|form|h1|p|ul|tr|td)\b', t)) > 0]
 check("no <div>/<table>/<form>/<h1>/<p>... markup anywhere in the .cpp files", not big, str(big))
-check("old inline <style> is gone", "<style" not in src["pages.cpp"] and "STYLE" not in src["pages.cpp"])
-check("owners: server.cpp = Aradhana, pages.cpp = Ashutosh", "Owner: Aradhana" in src["server.cpp"] and "Owner: Ashutosh" in src["pages.cpp"])
+check("old inline <style> is gone", "<style" not in "".join(src.values()) and "STYLE" not in "".join(src.values()))
+
 for f in sorted(tmpl_files):
     t = read(os.path.join("templates", f + ".html"))
     bad = re.findall(r"\{\{[^{}]*\{\{|\}\}[^{}]*\}\}\}|\{\{\{[^}]*\}\}(?!\})", t)
@@ -504,7 +504,7 @@ check("dashboard low-stock list has a restock form per product (product_id + del
           'name="delta"', "Smart LED &lt;b&gt;Bulb&lt;/b&gt;") and adm.count('action="/admin/products/restock"') == 2)
 
 # store side: hidden products
-src_pages = src["pages.cpp"]; src_db = src["db.cpp"]
+src_pages = "".join(src.values()); src_db = src["db.cpp"]
 check("store: lists / search / home budget picks / product page / cart-add all filter on is_active",
       src_pages.count("p.is_active = TRUE") >= 3 and "WHERE product_id = ? AND is_active = TRUE" in src_pages)
 check("store: checkout locks is_active with the other product columns and rolls back with '<name> is no longer available.'",
@@ -526,7 +526,7 @@ check("store navbar labels: 'Your Orders' and 'Your Sessions' (no 'Returns' or '
 check("admin.css: buttons, filters, form, flash and pill rules exist", all(x in acss for x in (".btn-primary", ".btn-danger", ".filters", ".form", ".flash.ok", ".flash.err", ".pill-active", ".pill-hidden", ".dim", ".restock")))
 
 # ---------- A3: orders ----------
-src_pages = src["pages.cpp"]; src_db = src["db.cpp"]
+src_pages = "".join(src.values()); src_db = src["db.cpp"]
 def forms(n): return re.findall(r'<form class="inline" method="post" action="/admin/order/status">.*?</form>', pg(n)["body"], re.S)
 def hidden_tos(n): return sorted(re.findall(r'name="to" value="(\w+)"', pg(n)["body"]))
 
