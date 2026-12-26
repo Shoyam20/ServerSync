@@ -133,7 +133,7 @@ check("no unspaced card number appears in any page, log line or recorded payment
       not any(sct in NL.join(l for l in out.split(NL) if not l.startswith("LUHN ")) for sct in SECRETS))   # (the LUHN lines are the test's own checksum probes)
 check("what is handed to do_checkout is only 'BRAND **** last4' (never a full number)",
       all(re.fullmatch(r"\d+\|CARD\|(VISA|MASTERCARD|AMEX|RUPAY) \*\*\*\* \d{4}\|TXN[0-9A-F]{12}\|(ok|declined)", c) for n in calls for c in calls[n] if "|CARD|" in c))
-SRC = open(os.path.join(ROOT, "src", "pages.cpp"), encoding="utf-8").read() + open(os.path.join(ROOT, "src", "db.cpp"), encoding="utf-8").read()
+SRC = "".join(open(os.path.join(ROOT, "src", f), encoding="utf-8").read() for f in sorted(os.listdir(os.path.join(ROOT, "src"))) if f.endswith(".cpp"))
 log_lines = [l for l in SRC.split("\n") if "log_tag(" in l or "log_msg(" in l or "cout" in l]
 check("no log statement in pages.cpp / db.cpp mentions card_number, card_cvv or cvv", not any(re.search(r"card_number|card_cvv|cvv|\bnum\b", l, re.I) for l in log_lines), [l for l in log_lines if re.search(r"card_number|cvv", l, re.I)])
 check("the payments INSERT writes only method, pay_detail, txn_ref (no card number / cvv column exists)",
