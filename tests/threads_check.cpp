@@ -23,9 +23,10 @@ int db_free_connections() { return 3; }
 void db_thread_start() {}
 void db_thread_end() {}
 int close_expired_sessions() { return 0; }
+int deliver_due_orders() { return 0; }
 
 // the request handler: job.ip = "<status>:<sleep ms>" tells it what to do
-RequestInfo handleClient(const ClientJob& job) {
+RequestInfo handle_client(const ClientJob& job) {
     int status = atoi(job.ip.c_str());
     size_t colon = job.ip.find(':');
     int ms = colon == string::npos ? 0 : atoi(job.ip.c_str() + colon + 1);
