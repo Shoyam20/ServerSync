@@ -3,6 +3,11 @@
 // outside (DB, sockets, logging) is replaced by stubs below. Never touches db.conf.
 //   g++ -std=c++20 -Iinclude tests\pages_helpers_check.cpp -o ... -lws2_32 -lbcrypt   (see test_pages_helpers.py)
 #include "../src/pages.cpp"
+#include "../src/auth.cpp"
+#include "../src/shop.cpp"
+#include "../src/cart.cpp"
+#include "../src/checkout.cpp"
+#include "../src/admin.cpp"
 #include <iostream>
 
 // ---- stubs for the functions pages.cpp calls ----
@@ -30,7 +35,17 @@ bool db_select_on(MYSQL*, const string&, const vector<string>&, vector<vector<st
     rows = fake_rows;
     return true;
 }
-CheckoutResult do_checkout(int) { return CheckoutResult(); }
+// fakes for database functions the page files call (this test never reaches them)
+CheckoutResult do_checkout(int, int, const PaymentInfo&) { return CheckoutResult(); }
+PasswordResult password_change(int, const string&, const string&, const string&) { return PasswordResult(); }
+const StaticFile* find_static(const string&) { return nullptr; }
+string address_check(Address&) { return ""; }
+AddressResult address_save(int, const Address&, bool) { return AddressResult(); }
+AddressResult address_delete(int, int) { return AddressResult(); }
+AddressResult address_set_default(int, int) { return AddressResult(); }
+string order_next_status(const string&) { return ""; }
+int order_eta_seconds(const string&) { return 0; }
+
 int db_exec_on(MYSQL*, const string&, const vector<string>&, int*) { return -1; }
 int find_active_cart(MYSQL*, int) { return 0; }
 int get_active_cart(MYSQL*, int) { return 1; }
