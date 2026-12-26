@@ -30,6 +30,8 @@ def run(sql, db=None, expect_error=False):
 def read(path):
     with open(os.path.join(ROOT, path), encoding="utf-8") as f:
         return f.read()
+def read_all_src():
+    return "".join(read(os.path.join("src", f)) for f in sorted(os.listdir(os.path.join(ROOT, "src"))) if f.endswith(".cpp"))
 
 # the schema as it was before this change: remove end_reason, its CHECK and the new index
 new_schema = read(r"sql\ecommerce_db.sql")
@@ -41,7 +43,7 @@ assert "end_reason" not in old_schema and "idx_sessions_active_expires" not in o
 # the exact cleanup statement used by close_expired_sessions() in pages.cpp
 CLEANUP = ("UPDATE user_sessions SET is_active = 0, logout_time = expires_at, end_reason = 'EXPIRED' "
            "WHERE is_active = 1 AND expires_at < NOW()")
-assert "expires_at < NOW()" in read(r"src\pages.cpp") and "end_reason = 'EXPIRED'" in read(r"src\pages.cpp")
+assert "expires_at < NOW()" in read_all_src() and "end_reason = 'EXPIRED'" in read_all_src()
 
 data = tempfile.mkdtemp(prefix="serversync_mysql_")
 server = None
@@ -112,7 +114,7 @@ try:
     check("running cleanup again changes nothing", out.strip() == "0", out)
 
     # --- 4. idle timeout: the refresh UPDATE used by load_user in pages.cpp ---
-    pages = read(r"src\pages.cpp")
+    pages = read_all_src()
     assert "last_activity = NOW(), expires_at = \" + EXPIRES_SQL" in pages
     assert "WHERE session_id = ? AND is_active = 1 AND expires_at > NOW()" in pages
     REFRESH = ("UPDATE user_sessions SET last_activity = NOW(), expires_at = NOW() + INTERVAL 5 MINUTE "
