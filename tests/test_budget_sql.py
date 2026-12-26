@@ -17,9 +17,11 @@ def check(name, cond, extra=""):
 def read(p):
     with open(os.path.join(ROOT, p), encoding="utf-8") as f:
         return f.read()
-
+    
+def read_all_src():
+    return "".join(read(os.path.join("src", f)) for f in sorted(os.listdir(os.path.join(ROOT, "src"))) if f.endswith(".cpp"))
 # take the exact SQL text out of pages.cpp: the string literals (and BUDGET_MAX from common.h) between "BUDGET_SQL =" and ";"
-src = read(r"src\pages.cpp")
+src = read_all_src()
 budget_max = int(re.search(r"const int BUDGET_MAX = (\d+);", read(r"include\common.h")).group(1))
 block = re.search(r"const string BUDGET_SQL =(.*?);", src, re.S).group(1)
 parts = re.findall(r'"((?:[^"\\]|\\.)*)"|(to_string\(BUDGET_MAX\))', block)
