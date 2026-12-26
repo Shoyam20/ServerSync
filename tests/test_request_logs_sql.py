@@ -90,8 +90,8 @@ try:
     check("nothing from that batch was stored", sql("SELECT COUNT(*) FROM request_logs") == before)
 
     # ---------- 4. the standalone script on a database that already has data ----------
-    old_schema = schema[:schema.index("-- 10. REQUEST_LOGS")]
-    assert "request_logs" not in old_schema
+    old_schema = schema[:schema.index("-- 11. REQUEST_LOGS")]
+    assert "CREATE TABLE request_logs" not in old_schema
     db.run(old_schema)                                 # your current database: everything except request_logs
     sql("INSERT INTO users (name,email,password) VALUES ('keep','keep@x.com','secret1')")
     sql("INSERT INTO cart (user_id) VALUES (1)")
