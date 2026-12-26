@@ -107,7 +107,7 @@ check("the password never appears in any page body", not any("Zx9#kLm2Qw" in p["
 check("a normal logged-in user is not redirected anywhere", pg("pw_not_forced_products")["status"] == 200)
 check("admin Users page has no password button and the old route is gone (404)",
       "Require password change" not in pg("pw_admin_users")["body"] and "require-pw" not in pg("pw_admin_users")["body"] and pg("pw_admin_require_gone")["status"] == 404)
-SRC = "".join(open(os.path.join(ROOT, f), encoding="utf-8").read() for f in ("src/pages.cpp", "src/db.cpp", "src/threads.cpp", "src/server.cpp", "include/common.h",
+SRC = "".join(open(os.path.join(ROOT, f), encoding="utf-8").read() for f in ("src/pages.cpp","src/auth.cpp", "src/shop.cpp", "src/cart.cpp", "src/checkout.cpp", "src/admin.cpp", "src/db.cpp", "src/threads.cpp", "src/server.cpp", "include/common.h",
                                                                           "public/app.js", "public/style.css", "sql/ecommerce_db.sql"))
 SRC += "".join(open(os.path.join(ROOT, "templates", f), encoding="utf-8").read() for f in os.listdir(os.path.join(ROOT, "templates")))
 check("forced password change is removed everywhere: no must_change_pw, no require-pw, no admin_pw templates",
