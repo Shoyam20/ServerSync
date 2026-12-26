@@ -2,6 +2,11 @@
 // prints what would be sent (status, headers, body), so test_templates.py can check the HTML.
 // No database, no sockets, no db.conf. Run with the project folder as the current directory (it loads templates/).
 #include "../src/pages.cpp"
+#include "../src/auth.cpp"
+#include "../src/shop.cpp"
+#include "../src/cart.cpp"
+#include "../src/checkout.cpp"
+#include "../src/admin.cpp"
 #include <iostream>
 #include <sstream>
 
