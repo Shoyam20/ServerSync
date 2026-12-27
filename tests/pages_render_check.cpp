@@ -745,15 +745,20 @@ int main() {
     run("pw_signup_contains_name", mk("POST", "/signup", false, {{"name", "Bobby"}, {"email", "b@x.com"}, {"password", "Bobby#2025"}, {"confirm_password", "Bobby#2025"}}));
     run("pw_signup_ok", mk("POST", "/signup", false, {{"name", "Bob"}, {"email", "bob@x.com"}, {"password", "Zx9#kLm2Qw"}, {"confirm_password", "Zx9#kLm2Qw"}}));
 
-    // login: the password rules are NOT checked at login (an old weak password still works); wrong password = the same old message
-    fake = {{"FROM users WHERE email", {{"5"}}}};
+    // login: the password rules are NOT checked at login (an old weak password still works); wrong password = the same old message.
+    // auth.cpp loads (user_id, saved hash) by email and compares in C++ with verify_password, so the fake rows hold real hashes.
+    fake = {{"FROM users WHERE email", {{"5", hash_password("Pass@1234")}}}};
     run("pw_login_weak", mk("POST", "/login", false, {{"email", "ann@x.com"}, {"password", "Pass@1234"}}));
+    fake = {{"FROM users WHERE email", {{"5", hash_password("Zx9#kLm2Qw")}}}};
     run("pw_login_strong", mk("POST", "/login", false, {{"email", "ann@x.com"}, {"password", "Zx9#kLm2Qw"}}));
-    fake = {{"FROM users WHERE email", {}}};
+    fake = {{"FROM users WHERE email", {{"5", hash_password("Pass@1234")}}}};      // right email, wrong password
     run("pw_login_wrong", mk("POST", "/login", false, {{"email", "ann@x.com"}, {"password", "weak"}}));
 
-    // /account/password
-    fake = {{"SELECT email FROM users", {{"ann@x.com"}}}, {"FROM categories", cats}};
+    // /account/password: auth.cpp reads the saved hash, checks the current password against it, then calls
+    // password_change(user, <saved hash>, <hash of the new password>, session). PW_STORED_OLD lets test_password.py check that.
+    const string pw_old_hash = hash_password("Old@pass1");
+    cout << "PW_STORED_OLD " << pw_old_hash << endl;
+    fake = {{"SELECT email FROM users", {{"ann@x.com"}}}, {"SELECT password FROM users WHERE user_id", {{pw_old_hash}}}, {"FROM categories", cats}};
     run("pw_change_get", mk("GET", "/account/password", true));
     run("pw_change_get_ok", mk("GET", "/account/password?ok=1", true));
         run("pw_change_guest", mk("GET", "/account/password", false));
@@ -765,7 +770,7 @@ int main() {
     run("pw_change_no_current", mk("POST", "/account/password", true, {{"new_password", "Zx9#kLm2Qw"}, {"confirm_password", "Zx9#kLm2Qw"}}));
     run("pw_change_guest_post", mk("POST", "/account/password", false, {{"current_password", "a"}, {"new_password", "b"}, {"confirm_password", "b"}}));
     cout << "PW_BAD_CALLS " << (password_calls - pw_calls_before) << endl;       // none of the above may reach password_change
-    fake_password.status = 403; fake_password.message = "Current password is incorrect.";
+    fake_password.status = 403; fake_password.message = "Current password is incorrect.";   // (auth.cpp now refuses it before password_change)
     run("pw_change_wrong_current", mk("POST", "/account/password", true, {{"current_password", "Nope@pass1"}, {"new_password", "Zx9#kLm2Qw"}, {"confirm_password", "Zx9#kLm2Qw"}}));
     fake_password.status = 503; fake_password.message = "The shop is busy right now. Please try again in a moment.";
     run("pw_change_busy", mk("POST", "/account/password", true, {{"current_password", "Old@pass1"}, {"new_password", "Zx9#kLm2Qw"}, {"confirm_password", "Zx9#kLm2Qw"}}));
