@@ -40,7 +40,7 @@ old_schema = re.sub(r",\s*(--[^\n]*\n\s*)*CONSTRAINT chk_sessions_end_reason[^\n
 old_schema = re.sub(r"-- For the cleanup job.*?ON user_sessions\(is_active, expires_at\);", "", old_schema, flags=re.S)
 assert "end_reason" not in old_schema and "idx_sessions_active_expires" not in old_schema
 
-# the exact cleanup statement used by close_expired_sessions() in pages.cpp
+# the exact cleanup statement used by close_expired_sessions() in auth.cpp
 CLEANUP = ("UPDATE user_sessions SET is_active = 0, logout_time = expires_at, end_reason = 'EXPIRED' "
            "WHERE is_active = 1 AND expires_at < NOW()")
 assert "expires_at < NOW()" in read_all_src() and "end_reason = 'EXPIRED'" in read_all_src()
@@ -113,7 +113,7 @@ try:
     out = run(CLEANUP + "; SELECT ROW_COUNT();", "ecommerce_db")
     check("running cleanup again changes nothing", out.strip() == "0", out)
 
-    # --- 4. idle timeout: the refresh UPDATE used by load_user in pages.cpp ---
+    # --- 4. idle timeout: the refresh UPDATE used by load_user_on() in pages.cpp ---
     pages = read_all_src()
     assert "last_activity = NOW(), expires_at = \" + EXPIRES_SQL" in pages
     assert "WHERE session_id = ? AND is_active = 1 AND expires_at > NOW()" in pages
