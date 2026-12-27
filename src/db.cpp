@@ -1218,6 +1218,12 @@ static int order_steps(MYSQL* m, int order_id, const string& to, int user_id, bo
             ? db_exec_on(m, "UPDATE payments SET status = 'PAID', paid_at = NOW() WHERE order_id = ? AND status = 'PENDING'", {oid}, &err)
             : db_exec_on(m, "UPDATE payments SET status = 'PAID', paid_at = ? WHERE order_id = ? AND status = 'PENDING'", {sched, oid}, &err);
         if (n < 0) return order_fail(err, r, "Database error");
+        if (n == 0) {   // 0 rows is fine for an online payment that is already PAID, but the payment row must exist
+            vector<vector<string>> pay;
+            if (!db_select_on(m, "SELECT status FROM payments WHERE order_id = ?", {oid}, pay, &err))
+                return order_fail(err, r, "Database error");
+            if (pay.empty()) return order_fail(0, r, "Order has no payment row");
+        }
     } else if (to == "CANCELLED") {
         if (db_exec_on(m, "UPDATE payments SET status = IF(status = 'PAID', 'REFUNDED', 'CANCELLED') WHERE order_id = ?",
                        {oid}, &err) < 0)

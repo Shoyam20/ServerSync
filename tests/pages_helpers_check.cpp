@@ -132,8 +132,9 @@ int main() {
     string pg = page(guest, "My <Title>", "<h1>Body</h1>", "<meta name=\"x\">", flash_box("ok", "Saved"));
     yes("layout: complete html document with lang, charset, viewport", has(pg, "<!doctype html>") && has(pg, "<html lang=\"en\">") &&
         has(pg, "<meta charset=\"utf-8\">") && has(pg, "name=\"viewport\""));
-    yes("layout: links /static/style.css and the favicon (no inline <style>)",
-        has(pg, "<link rel=\"stylesheet\" href=\"/static/style.css\">") && has(pg, "href=\"/static/favicon.svg\"") && !has(pg, "<style"));
+    // style.css carries ?v=<server start time> (cache busting, see STATIC_VER in pages.cpp)
+    yes("layout: links /static/style.css?v=<start time> and the favicon (no inline <style>)",
+        has(pg, "<link rel=\"stylesheet\" href=\"/static/style.css?v=" + STATIC_VER + "\">") && has(pg, "href=\"/static/favicon.svg\"") && !has(pg, "<style"));
     yes("layout: title is escaped", has(pg, "<title>My &lt;Title&gt; - ServerSync</title>") && !has(pg, "<Title>"));
     yes("layout: head_extra goes into <head>", has(pg, "<meta name=\"x\"><title>"));
     yes("layout: flash area comes before the content", pg.find("class=\"flash ok\"") != string::npos &&
@@ -158,7 +159,8 @@ int main() {
     string ep = render_error_page("404 <Not> Found");
     yes("render_error_page: full page with the escaped message in an <h1>", has(ep, "<h1>404 &lt;Not&gt; Found</h1>") && has(ep, "<!doctype html>"));
     yes("redirect body comes from the plain template", render("plain", {{"message", "Redirecting..."}}) ==
-        "<!doctype html><html><body>Redirecting...</body></html>");
+        "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+        "</head><body>Redirecting...</body></html>");
     yes("none of the above produced a template problem", render_problems == 0, render_last_problem);
 
     // strip_param
