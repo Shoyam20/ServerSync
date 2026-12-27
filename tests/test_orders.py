@@ -73,18 +73,20 @@ try:
     exe = build()
     sql_ok = lambda: None
 
-    # ---- PLACED -> SHIPPED ----
+    # ---- the normal path, one step at a time: PLACED -> PACKED -> SHIPPED -> OUT_FOR_DELIVERY ----
     fresh()
     o1 = make_order(1, [(1, 2), (2, 1)])
-    res, ac, out = run_jobs(exe, ["%s:SHIPPED:3:1" % o1])
-    check("PLACED -> SHIPPED: 200, old status reported", res and res[0]["status"] == 200 and res[0]["from"] == "PLACED", str(res))
-    check("... order SHIPPED, payment still PENDING without paid_at (COD pays on delivery)", state(o1) == ["SHIPPED", "PENDING", "NULL"], str(state(o1)))
+    res, ac, out = run_jobs(exe, ["%s:PACKED:3:1" % o1])
+    check("PLACED -> PACKED: 200, old status reported", res and res[0]["status"] == 200 and res[0]["from"] == "PLACED", str(res))
+    steps = [run_jobs(exe, ["%s:%s:3:1" % (o1, to)])[0] for to in ("SHIPPED", "OUT_FOR_DELIVERY")]
+    check("PACKED -> SHIPPED -> OUT_FOR_DELIVERY: 200 each", all(st and st[0]["status"] == 200 for st in steps), str(steps))
+    check("... order OUT_FOR_DELIVERY, payment still PENDING without paid_at (COD pays on delivery)", state(o1) == ["OUT_FOR_DELIVERY", "PENDING", "NULL"], str(state(o1)))
     check("... stock untouched", stocks(1, 2) == ["10", "10"])
     check("... autocommit ON on every pooled connection", ac == ["1"] * 4, str(ac))
 
-    # ---- SHIPPED -> DELIVERED: payment PAID in the same transaction ----
+    # ---- OUT_FOR_DELIVERY -> DELIVERED: payment PAID in the same transaction ----
     res, ac, out = run_jobs(exe, ["%s:DELIVERED:3:1" % o1])
-    check("SHIPPED -> DELIVERED: 200", res and res[0]["status"] == 200 and res[0]["from"] == "SHIPPED", str(res))
+    check("OUT_FOR_DELIVERY -> DELIVERED: 200", res and res[0]["status"] == 200 and res[0]["from"] == "OUT_FOR_DELIVERY", str(res))
     check("... order DELIVERED and payment PAID with paid_at set", state(o1) == ["DELIVERED", "PAID", "SET"], str(state(o1)))
     check("... paid_at is 'now' (within a minute)", int(sql("SELECT TIMESTAMPDIFF(SECOND, paid_at, NOW()) FROM payments WHERE order_id=%s" % o1)) < 60)
 
@@ -96,7 +98,7 @@ try:
 
     # ---- not allowed jumps ----
     o2 = make_order(1, [(3, 1)])
-    for to in ("DELIVERED", "PLACED", "PENDING", "NOPE"):
+    for to in ("SHIPPED", "DELIVERED", "PLACED", "PENDING", "NOPE"):      # SHIPPED would skip PACKED
         res, ac, out = run_jobs(exe, ["%s:%s:3:1" % (o2, to)])
         check("PLACED -> %s: 400 not allowed" % to, res and res[0]["status"] == 400, str(res))
     check("... order still PLACED / PENDING", state(o2) == ["PLACED", "PENDING", "NULL"])
@@ -108,7 +110,7 @@ try:
     check("cancel a PLACED order (admin): 200", res and res[0]["status"] == 200 and res[0]["from"] == "PLACED", str(res))
     check("... each item's quantity is added back (10+2, 10+3, 10+1)", stocks(1, 2, 5) == ["12", "13", "11"], str(stocks(1, 2, 5)))
     check("... order CANCELLED and payment CANCELLED", state(o3) == ["CANCELLED", "CANCELLED", "NULL"], str(state(o3)))
-    check("... log line: [ORDER] order N CANCELLED by user 3, stock restored", "[ORDER] order %s CANCELLED by user 3, stock restored" % o3 in out, out[-300:])
+    check("... log line: [ORDER] order N CANCELLED by ADMIN 3, stock restored", "[ORDER] order %s CANCELLED by ADMIN 3, stock restored" % o3 in out, out[-300:])
     check("... other products untouched", stocks(3, 4) == ["10", "10"])
     res, ac, out = run_jobs(exe, ["%s:CANCELLED:3:1" % o3])
     check("cancelling twice: 400, stock NOT added a second time", res and res[0]["status"] == 400 and stocks(1, 2, 5) == ["12", "13", "11"], str(res))
@@ -143,17 +145,17 @@ try:
     # ---- stale page: expected status ----
     fresh()
     o6 = make_order(1, [(1, 1)])
-    res, ac, out = run_jobs(exe, ["%s:SHIPPED:3:1:PLACED" % o6])
+    res, ac, out = run_jobs(exe, ["%s:PACKED:3:1:PLACED" % o6])
     check("expected_from matches: 200", res and res[0]["status"] == 200, str(res))
     res, ac, out = run_jobs(exe, ["%s:CANCELLED:3:1:PLACED" % o6])
-    check("expected_from is stale (page said PLACED, now SHIPPED): 409, nothing changed", res and res[0]["status"] == 409 and state(o6)[0] == "SHIPPED" and stocks(1) == ["10"], str(res))
+    check("expected_from is stale (page said PLACED, now PACKED): 409, nothing changed", res and res[0]["status"] == 409 and state(o6)[0] == "PACKED" and stocks(1) == ["10"], str(res))
 
     # ---- races ----
     fresh()
     o7 = make_order(1, [(1, 2)])
-    res, ac, out = run_jobs(exe, ["%s:SHIPPED:1:1:PLACED" % o7, "%s:SHIPPED:2:1:PLACED" % o7])
-    check("two admins press 'Ship' together: exactly one 200, the other 409/400, status SHIPPED once",
-          sorted(r["status"] for r in res)[0] == 200 and sorted(r["status"] for r in res)[1] in (400, 409) and state(o7)[0] == "SHIPPED", str(res))
+    res, ac, out = run_jobs(exe, ["%s:PACKED:1:1:PLACED" % o7, "%s:PACKED:2:1:PLACED" % o7])
+    check("two admins press 'Pack' together: exactly one 200, the other 409/400, status PACKED once",
+          sorted(r["status"] for r in res)[0] == 200 and sorted(r["status"] for r in res)[1] in (400, 409) and state(o7)[0] == "PACKED", str(res))
     fresh()
     o8 = make_order(1, [(1, 2), (2, 2)])
     res, ac, out = run_jobs(exe, ["%s:CANCELLED:1:1" % o8, "%s:CANCELLED:1:0" % o8, "%s:CANCELLED:2:1" % o8])
@@ -185,19 +187,19 @@ try:
     res, ac, out = run_jobs(exe, ["%s:CANCELLED:3:1" % o9])
     check("same order cancels fine once the problem is gone (connection was clean)", res and res[0]["status"] == 200 and stocks(1, 2) == ["12", "13"], str(res))
     # DELIVERED: payment must be updated too, else rollback
-    o10 = make_order(1, [(3, 1)], status="SHIPPED")
+    o10 = make_order(1, [(3, 1)], status="OUT_FOR_DELIVERY")
     sql("DELETE FROM payments WHERE order_id = %s" % o10)
     res, ac, out = run_jobs(exe, ["%s:DELIVERED:3:1" % o10])
-    check("DELIVERED with a missing payment row: 500 and the order is NOT marked DELIVERED (ROLLBACK)", res and res[0]["status"] == 500 and sql("SELECT status FROM orders WHERE order_id=%s" % o10) == "SHIPPED", str(res))
+    check("DELIVERED with a missing payment row: 500 and the order is NOT marked DELIVERED (ROLLBACK)", res and res[0]["status"] == 500 and sql("SELECT status FROM orders WHERE order_id=%s" % o10) == "OUT_FOR_DELIVERY", str(res))
 
     # ---- audit: admin changes write one admin_actions row in the SAME transaction; customer cancels write none ----
     fresh()
     oa = make_order(1, [(1, 1)])
-    run_jobs(exe, ["%s:SHIPPED:3:1" % oa])
+    run_jobs(exe, ["%s:PACKED:3:1" % oa])
     rowsa = sql("SELECT admin_id, action, details FROM admin_actions").split("\n")
-    check("admin ships an order: one audit row 'ORDER_STATUS order N PLACED->SHIPPED' by that admin", rowsa == ["3\tORDER_STATUS\torder %s PLACED->SHIPPED" % oa], str(rowsa))
-    run_jobs(exe, ["%s:DELIVERED:3:1" % oa])
-    check("... deliver adds a second row", sql("SELECT COUNT(*) FROM admin_actions") == "2")
+    check("admin packs an order: one audit row 'ORDER_STATUS order N PLACED->PACKED' by that admin", rowsa == ["3\tORDER_STATUS\torder %s PLACED->PACKED" % oa], str(rowsa))
+    run_jobs(exe, ["%s:SHIPPED:3:1" % oa])
+    check("... the next step adds a second row", sql("SELECT COUNT(*) FROM admin_actions") == "2")
     run_jobs(exe, ["%s:SHIPPED:3:1" % oa])
     check("a refused change (not allowed) writes no audit row", sql("SELECT COUNT(*) FROM admin_actions") == "2")
     ob = make_order(2, [(1, 1)])
@@ -214,26 +216,31 @@ try:
     sql("SET GLOBAL innodb_lock_wait_timeout = 1")
     fresh()
     o11 = make_order(1, [(1, 2)])
-    blocker = db.popen("START TRANSACTION; SELECT * FROM orders WHERE order_id = %s FOR UPDATE; SELECT SLEEP(6); COMMIT;" % o11)
+    # the test program can take seconds to start (measured 2.6 s on Windows), so lock times are based on it
+    t0 = time.time()
+    run_jobs(exe, ["999999:CANCELLED:1:1"])          # unknown order: answers at once = start-up time
+    startup = time.time() - t0
+    print("start-up %.2f s" % startup)
+    blocker = db.popen("START TRANSACTION; SELECT * FROM orders WHERE order_id = %s FOR UPDATE; SELECT SLEEP(%.1f); COMMIT;" % (o11, startup + 5))
     time.sleep(0.5)
     res, ac, out = run_jobs(exe, ["%s:CANCELLED:3:1" % o11])
     blocker.wait()
-    check("order row locked for 6 s: 503 after 3 attempts", res and res[0]["status"] == 503 and "busy" in res[0]["msg"], str(res))
+    check("order row locked longer than 3 attempts: 503", res and res[0]["status"] == 503 and "busy" in res[0]["msg"], str(res))
     check("... retries are logged", "retry 2/3" in out and "retry 3/3" in out and "gave up after 3 attempts" in out, out[-400:])
     check("... nothing changed (stock 10, order PLACED) and autocommit ON", stocks(1) == ["10"] and state(o11)[0] == "PLACED" and ac == ["1"] * 4)
     fresh()
     o12 = make_order(1, [(1, 2)])
-    blocker = db.popen("START TRANSACTION; SELECT * FROM orders WHERE order_id = %s FOR UPDATE; SELECT SLEEP(2); COMMIT;" % o12)
+    blocker = db.popen("START TRANSACTION; SELECT * FROM orders WHERE order_id = %s FOR UPDATE; SELECT SLEEP(%.1f); COMMIT;" % (o12, startup + 2.5))
     time.sleep(0.5)
     res, ac, out = run_jobs(exe, ["%s:CANCELLED:3:1" % o12])
     blocker.wait()
-    check("lock held 2 s, timeout 1 s: first try fails, the retry succeeds (200, stock 12)", res and res[0]["status"] == 200 and stocks(1) == ["12"], str(res))
+    check("lock held past the first 1 s timeout: first try fails, the retry succeeds (200, stock 12)", res and res[0]["status"] == 200 and stocks(1) == ["12"], str(res))
     check("... 'retry 2/3' and error 1205 are logged", "retry 2/3" in out and "MySQL error 1205" in out, out[-300:])
 
     # ---- the code has the safeguards the task asked for ----
     dbsrc = read(r"src\db.cpp")
     check("source: order row is read FOR UPDATE, status UPDATE has AND status = <old>, items in product_id order",
-          "WHERE order_id = ? FOR UPDATE" in dbsrc and "UPDATE orders SET status = ? WHERE order_id = ? AND status = ?" in dbsrc and
+          "WHERE order_id = ? FOR UPDATE" in dbsrc and "UPDATE orders SET status = ?" in dbsrc and "WHERE order_id = ? AND status = ?" in dbsrc and
           "ORDER BY product_id" in dbsrc and "stock = stock + ?" in dbsrc)
     check("source: same deadlock retry and autocommit reset as checkout", dbsrc.count("CHECKOUT_RETRIES") >= 4 and dbsrc.count("db_end(m);") >= 2)
 finally:
