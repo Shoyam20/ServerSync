@@ -166,21 +166,26 @@ try:
     sql("SET GLOBAL innodb_lock_wait_timeout = 1")
     fresh()
     cart(1, [(1, 1)])
-    blocker = db.popen("START TRANSACTION; SELECT * FROM products WHERE product_id = 1 FOR UPDATE; "
-                       "SELECT SLEEP(2); COMMIT;")
-    time.sleep(0.5)
+    # the checkout program can take seconds to start (2.6 s measured on Windows), so the lock time is
+    # based on a measured start-up: held until about 1.5 attempts after checkout reaches the database
     t0 = time.time()
+    run_checkout(normal, [3])                        # user 3 has no cart: answers at once = start-up time
+    startup = time.time() - t0
+    hold = round(startup + 2.5, 1)
+    print("checkout start-up %.2f s, lock held %.1f s" % (startup, hold))
+    blocker = db.popen("START TRANSACTION; SELECT * FROM products WHERE product_id = 1 FOR UPDATE; "
+                       "SELECT SLEEP(%s); COMMIT;" % hold)
+    time.sleep(0.5)
     res, ac, out = run_checkout(normal, [1])
-    took = time.time() - t0
     blocker.wait()
-    check("lock held 2 s, timeout 1 s: first attempt fails, the retry succeeds", res and res[0]["status"] == 200, str(res))
+    check("lock held past the first 1 s timeout: first attempt fails, the retry succeeds", res and res[0]["status"] == 200, str(res))
     check("retry is logged", "retry 2/3" in out and "MySQL error 1205" in out, out[-300:])
     check("exactly one order and stock reduced once", counts()[0] == "1" and sql("SELECT stock FROM products WHERE product_id=1") == "39")
 
     fresh()
     cart(1, [(1, 1)])
     blocker = db.popen("START TRANSACTION; SELECT * FROM products WHERE product_id = 1 FOR UPDATE; "
-                       "SELECT SLEEP(6); COMMIT;")
+                       "SELECT SLEEP(12); COMMIT;")
     time.sleep(0.5)
     res, ac, out = run_checkout(normal, [1])
     blocker.wait()
