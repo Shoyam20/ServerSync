@@ -843,11 +843,22 @@ static int checkout_attempt(MYSQL* m, int user_id, int address_id, const Payment
     return code;
 }
 
+// get_conn gave nullptr: a pool timeout is "busy, try again" (503, the same answer as a deadlock that keeps coming back),
+// anything else stays 500.
+static void mark_if_pool_busy(int& status, string& message) {
+    if (!db_pool_busy()) return;
+    status = 503;
+    message = "The shop is busy right now. Please try again in a moment.";
+}
+
 CheckoutResult do_checkout(int user_id, int address_id, const PaymentInfo& pay) {
     CheckoutResult r;
     int id = 0;
     MYSQL* m = get_conn(id);            // The whole checkout runs on this one connection (a transaction belongs to one connection).
-    if (m == nullptr) return r;
+    if (m == nullptr) {
+        mark_if_pool_busy(r.status, r.message);
+        return r;
+    }
 
     for (int attempt = 1; attempt <= CHECKOUT_RETRIES; attempt++) {
         r = CheckoutResult();
@@ -1037,7 +1048,10 @@ static AddressResult addr_run(int which, int user_id, const Address& a, bool is_
     AddressResult r;
     int id = 0;
     MYSQL* m = get_conn(id);
-    if (m == nullptr) return r;
+    if (m == nullptr) {
+        mark_if_pool_busy(r.status, r.message);
+        return r;
+    }
     for (int attempt = 1; attempt <= CHECKOUT_RETRIES; attempt++) {
         r = AddressResult();
         int code = addr_attempt(m, which, user_id, a, is_new, address_id, r);
@@ -1135,7 +1149,10 @@ PasswordResult password_change(int user_id, const string& current, const string&
     PasswordResult r;
     int id = 0;
     MYSQL* m = get_conn(id);
-    if (m == nullptr) return r;
+    if (m == nullptr) {
+        mark_if_pool_busy(r.status, r.message);
+        return r;
+    }
     for (int attempt = 1; attempt <= CHECKOUT_RETRIES; attempt++) {
         r = PasswordResult();
         int code = pw_attempt(m, user_id, current, new_pw, keep_session, r);
@@ -1286,7 +1303,10 @@ OrderResult order_change_by(int order_id, const string& to, int user_id, bool as
     OrderResult r;
     int id = 0;
     MYSQL* m = get_conn(id);            // The whole transaction runs on this one connection.
-    if (m == nullptr) return r;
+    if (m == nullptr) {
+        mark_if_pool_busy(r.status, r.message);
+        return r;
+    }
 
     for (int attempt = 1; attempt <= CHECKOUT_RETRIES; attempt++) {
         r = OrderResult();
@@ -1455,7 +1475,10 @@ RoleResult role_change(int admin_id, int user_id, const string& new_role) {
 
     int id = 0;
     MYSQL* m = get_conn(id);
-    if (m == nullptr) return r;
+    if (m == nullptr) {
+        if (db_pool_busy()) { r.status = 503; r.code = "busy"; }    // Pool timeout: "busy" (503), like a deadlock that keeps coming back.
+        return r;
+    }
     for (int attempt = 1; attempt <= CHECKOUT_RETRIES; attempt++) {
         r = RoleResult();
         int code = role_attempt(m, admin_id, user_id, new_role, r);

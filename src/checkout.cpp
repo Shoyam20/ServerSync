@@ -185,7 +185,7 @@ int address_delete_page(SOCKET client, const Request& req) {
     if (!valid_product_id(id)) return error_page(client, req, 400, "Invalid address id");
     AddressResult r = address_delete(req.user_id, atoi(id.c_str()));
     if (r.status == 200) return redirect(client, req, "/addresses?ok=deleted");
-    return error_page(client, req, r.status == 404 ? 404 : 500, r.message);
+    return error_page(client, req, r.status == 404 || r.status == 503 ? r.status : 500, r.message);
 }
 
 // POST /addresses/default (address_id)

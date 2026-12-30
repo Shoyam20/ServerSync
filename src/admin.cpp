@@ -164,7 +164,7 @@ static int send_admin(SOCKET client, const Request& req, int status, const strin
     send_response(client, status, HTML,
                   render("admin_layout", {{"title", title}, {"sidebar", side}, {"name", req.user_name},
                                           {"flash", admin_notice(req)}, {"content", content}, {"head_extra", head_extra}}),
-                  with_cookie_fix(req, "Cache-Control: no-store\r\n"));
+                  with_cookie_fix(req, string("Cache-Control: no-store\r\n") + (status == 503 ? "Retry-After: 2\r\n" : "")));
     return status;
 }
 
