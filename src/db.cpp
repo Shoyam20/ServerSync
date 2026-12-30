@@ -28,6 +28,9 @@ static mutex pool_lock;
 // free_sem = number of free connections; get_conn() waits at 0 (init_db releases DB_POOL).
 static counting_semaphore<> free_sem(0);
 
+// Per thread: did this thread's last get_conn() time out? Callers turn that nullptr into 503 "busy" instead of 500.
+static thread_local bool pool_busy = false;
+
 static string who() {
     return thread_name();
 }
@@ -204,8 +207,15 @@ void close_db() {
 }
 
 MYSQL* get_conn(int& id) {
-    // One connection is used by one thread at a time: wait here if none is free.
-    free_sem.acquire();
+    // One connection is used by one thread at a time: wait here if none is free, but not forever. Workers share the pool with
+    // the logger/cleanup/delivery threads; if MySQL is slow and all are busy, an endless wait would hang every worker (the site).
+    pool_busy = false;
+    if (!free_sem.try_acquire_for(chrono::milliseconds(DB_POOL_WAIT_MS))) {
+        pool_busy = true;
+        log_tag("DB", "no free connection after " + to_string(DB_POOL_WAIT_MS) + " ms (" + who() + ")");
+        id = 0;
+        return nullptr;
+    }
     pool_lock.lock();
     if (free_count <= 0) {          // Cannot happen (the semaphore guards it); return instead of crashing if it does.
         pool_lock.unlock();
@@ -249,6 +259,14 @@ void put_conn(int id) {
     free_ids[free_count++] = id;
     pool_lock.unlock();
     free_sem.release();             // Wake a waiting thread.
+}
+
+bool db_pool_busy() {
+    return pool_busy;
+}
+
+void db_pool_busy_reset() {
+    pool_busy = false;
 }
 
 // Number of free connections (for /metrics).

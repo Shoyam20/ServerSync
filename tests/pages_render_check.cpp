@@ -52,6 +52,8 @@ const StaticFile* find_static(const string& name) {
 }
 MYSQL* get_conn(int& id) { id = 2; return (MYSQL*)&dummy_conn; }
 void put_conn(int) {}
+bool db_pool_busy() { return false; }           // the fake pool always has a connection
+void db_pool_busy_reset() {}
 bool db_select(const string& sql, const vector<string>&, vector<vector<string>>& rows, int*) { answer(sql, rows); return true; }
 bool db_select_on(MYSQL*, const string& sql, const vector<string>&, vector<vector<string>>& rows, int*) { answer(sql, rows); return true; }
 int db_exec(const string&, const vector<string>&, int* err) { if (err) *err = fake_exec_code; return fake_exec_result; }

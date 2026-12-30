@@ -27,6 +27,9 @@ static long long fake_now = 1000000;      // tests move the clock to check the c
 long long now_us() { return fake_now; }
 MYSQL* get_conn(int& id) { id = 0; return nullptr; }
 void put_conn(int) {}
+static bool fake_pool_busy = false;             // true = "every get_conn timed out" (all pooled connections busy)
+bool db_pool_busy() { return fake_pool_busy; }
+void db_pool_busy_reset() {}                    // a test sets fake_pool_busy itself; route() must not clear it
 bool db_select(const string&, const vector<string>&, vector<vector<string>>&, int*) { return false; }
 int db_exec(const string&, const vector<string>&, int*) { return -1; }
 bool db_scalar(const string&, string&, int*) { return false; }

@@ -12,6 +12,7 @@ const int PORT = 8080;
 const int WORKERS = 4;                    // Worker threads.
 const int QUEUE_SIZE = 16;                // Max clients waiting in the queue.
 const int DB_POOL = 4;                    // MySQL connections (pool size).
+const int DB_POOL_WAIT_MS = 5000;         // Longest wait for a free pooled connection; then the request gets 503 "busy".
 const int MAX_HEADER = 8 * 1024;          // Max header size (8 KB).
 const int MAX_BODY = 1024 * 1024;         // Max body size (1 MB).
 const int RECV_TIMEOUT_MS = 5000;         // A slow client waits at most 5 s.
@@ -224,8 +225,10 @@ string thread_name();               // "THREAD n", "CLEANUP", "LOGGER", "DELIVER
 // ---- db.cpp ----
 bool init_db();                     // Reads db.conf and opens DB_POOL connections; false on failure.
 void close_db();                    // Closes all connections.
-MYSQL* get_conn(int& id);           // Takes a free connection (waits if none); id = its number.
+MYSQL* get_conn(int& id);           // Takes a free connection (waits up to DB_POOL_WAIT_MS if none); id = its number. nullptr on failure.
 void put_conn(int id);              // Gives the connection back to the pool.
+bool db_pool_busy();                // True if this thread's last get_conn() timed out (all connections busy): answer 503, not 500.
+void db_pool_busy_reset();          // Forget it (at the start of each request, so a new request never sees the last one's timeout).
 // Prepared statements: put ? in the SQL and pass user data in args (never join it into the SQL).
 // db_select: SELECT only; values come back as text (NULL = ""); false = error. conn_id (optional): which connection was used (testing only).
 bool db_select(const string& sql, const vector<string>& args, vector<vector<string>>& rows,
