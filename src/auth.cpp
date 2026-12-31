@@ -354,7 +354,7 @@ int login_page(SOCKET client, const Request& req) {
     }
 
     log_tag("PAGE", "user " + uid + " logged in");
-    return redirect(client, req, "/products", session_cookie(sid, SESSION_MINUTES * 60));
+    return redirect(client, req, "/products", session_cookie(sid, SESSION_MINUTES * 60, is_https(req)));
 }
 
 // ---- /account/password ----
@@ -434,7 +434,7 @@ int logout_page(SOCKET client, const Request& req) {
             return error_page(client, req, 500, "Could not log you out. Please try again.");
         log_tag("PAGE", "user " + to_string(req.user_id) + " logged out");
     }
-    return redirect(client, req, "/products", session_cookie("", 0));
+    return redirect(client, req, "/products", session_cookie("", 0, is_https(req)));
 }
 
 // For the cleanup thread: close all expired but still active sessions in one UPDATE.
