@@ -88,6 +88,26 @@ check("login with a strong password -> /products", "Location: /products" in pg("
 check("wrong password -> the same old message, status 401, policy never mentioned",
       pg("pw_login_wrong")["status"] == 401 and flash("pw_login_wrong") == "Invalid email or password.")
 
+
+# Secure cookie: "; Secure" only when x-forwarded-proto is "https" (Render's proxy); the other flags never change.
+def cookies(n):
+    return [c.strip() for c in pg(n)["extra"].split(" | ") if c.startswith("Set-Cookie:")]
+
+
+for n, want_secure, want_age in (("ck_login_https", True, "3600"), ("ck_login_http", False, "3600"), ("ck_login_proto_http", False, "3600"),
+                                 ("ck_clear_https", True, "0"), ("ck_clear_http", False, "0"),
+                                 ("ck_refresh_https", True, "3600"), ("ck_refresh_http", False, "3600"),
+                                 ("ck_logout_https", True, "0"), ("ck_logout_http", False, "0")):
+    cs = cookies(n)
+    parts = cs[0].split("; ") if len(cs) == 1 else []
+    check("%s: exactly one Set-Cookie, Secure=%s, HttpOnly + SameSite=Lax + Path=/ + Max-Age=%s kept" % (n, want_secure, want_age),
+          len(cs) == 1 and parts[0].startswith("Set-Cookie: session_id=") and ("Secure" in parts) == want_secure
+          and {"HttpOnly", "SameSite=Lax", "Path=/", "Max-Age=" + want_age} <= set(parts)
+          and len(parts) == 5 + (1 if want_secure else 0), cs)
+check("login cookie value is the new session id (64 hex)", bool(re.match(r"Set-Cookie: session_id=[0-9a-f]{64};", (cookies("ck_login_https") or [""])[0])))
+check("clear and logout empty the value", all((cookies(n) or [""])[0].startswith("Set-Cookie: session_id=;") for n in ("ck_clear_https", "ck_logout_http")))
+check("refresh keeps the same session id", (cookies("ck_refresh_https") or [""])[0].startswith("Set-Cookie: session_id=" + "a" * 64 + ";"))
+
 check("change page: three fields + checklist with the 'different from current' rule", all(x in pg("pw_change_get")["body"] for x in
       ('name="current_password"', 'name="new_password"', 'name="confirm_password"', 'data-rule="different"', 'data-name=', 'data-email="ann@x.com"')))
 check("change page: flash 'Password changed' after success", '<div class="flash ok">Password changed</div>' in pg("pw_change_get_ok")["body"])

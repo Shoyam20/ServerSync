@@ -756,6 +756,24 @@ int main() {
     fake = {{"FROM users WHERE email", {{"5", hash_password("Pass@1234")}}}};      // right email, wrong password
     run("pw_login_wrong", mk("POST", "/login", false, {{"email", "ann@x.com"}, {"password", "weak"}}));
 
+    // Secure cookie: only when the proxy says the browser used HTTPS (x-forwarded-proto: https). test_password.py checks these.
+    auto proto = [](Request r, const string& p) { if (!p.empty()) r.headers["x-forwarded-proto"] = p; return r; };
+    fake = {{"FROM users WHERE email", {{"5", hash_password("Pass@1234")}}}};
+    run("ck_login_https", proto(mk("POST", "/login", false, {{"email", "ann@x.com"}, {"password", "Pass@1234"}}), "https"));
+    run("ck_login_http", proto(mk("POST", "/login", false, {{"email", "ann@x.com"}, {"password", "Pass@1234"}}), ""));
+    run("ck_login_proto_http", proto(mk("POST", "/login", false, {{"email", "ann@x.com"}, {"password", "Pass@1234"}}), "http"));
+    // A cookie whose session expired in the DB (3rd column "1"): the real load_user sets clear_cookie, the reply removes the cookie.
+    auto with_sid = [](Request r) { r.cookies[COOKIE_NAME] = SESSION_A; return r; };
+    fake = {{"FROM categories", cats}, {"FROM user_sessions s", {{"5", "Ann", "1", "CUSTOMER"}}}};
+    run("ck_clear_https", proto(with_sid(mk("GET", "/login", false)), "https"));
+    run("ck_clear_http", proto(with_sid(mk("GET", "/login", false)), ""));
+    // A live session (3rd column "0", the UPDATE moves expires_at): the real load_user sets refresh_cookie, the reply sends a new Max-Age.
+    fake = {{"FROM categories", cats}, {"FROM user_sessions s", {{"5", "Ann", "0", "CUSTOMER"}}}};
+    run("ck_refresh_https", proto(with_sid(mk("GET", "/sessions", false)), "https"));
+    run("ck_refresh_http", proto(with_sid(mk("GET", "/sessions", false)), ""));
+    run("ck_logout_https", proto(with_sid(mk("POST", "/logout", false)), "https"));
+    run("ck_logout_http", proto(with_sid(mk("POST", "/logout", false)), ""));
+
     // /account/password: auth.cpp reads the saved hash, checks the current password against it, then calls
     // password_change(user, <saved hash>, <hash of the new password>, session). PW_STORED_OLD lets test_password.py check that.
     const string pw_old_hash = hash_password("Old@pass1");

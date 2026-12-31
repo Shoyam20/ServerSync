@@ -159,8 +159,8 @@ string render(const string& name, const map<string, string>& values) {
 // a logged-in user gets the cookie again with a new Max-Age (see the idle timeout below).
 string with_cookie_fix(const Request& req, const string& extra) {
     if (extra.find("Set-Cookie") != string::npos) return extra;
-    if (req.clear_cookie) return extra + session_cookie("", 0);
-    if (req.refresh_cookie) return extra + session_cookie(req.session_id, SESSION_MINUTES * 60);
+    if (req.clear_cookie) return extra + session_cookie("", 0, is_https(req));
+    if (req.refresh_cookie) return extra + session_cookie(req.session_id, SESSION_MINUTES * 60, is_https(req));
     return extra;
 }
 
@@ -441,11 +441,21 @@ static bool looks_like_session_id(const string& s) {
     return true;
 }
 
+// Did the browser use HTTPS? On Render, TLS ends at Render's proxy, which talks plain HTTP to us and sets
+// x-forwarded-proto: https. Locally there is no proxy and no header, so it is false and login over http://localhost still works.
+// Trusting the header is safe here: anyone can send it, but a faked "https" only adds Secure to the faker's OWN cookie,
+// so the faker's own browser stops sending it over http. It can never take a Secure flag away from anyone else.
+bool is_https(const Request& req) {
+    auto it = req.headers.find("x-forwarded-proto");
+    return it != req.headers.end() && lower_ascii(it->second) == "https";
+}
+
 // Cookie header: HttpOnly = JavaScript cannot read it, SameSite=Lax = not sent on cross-site POSTs,
-// Path=/ = whole site, Max-Age = seconds until the browser drops it (0 = now).
-string session_cookie(const string& value, int max_age) {
+// Path=/ = whole site, Max-Age = seconds until the browser drops it (0 = now),
+// Secure (only when secure = is_https(req)) = the browser sends it over HTTPS only, never in clear text.
+string session_cookie(const string& value, int max_age, bool secure) {
     return "Set-Cookie: " + COOKIE_NAME + "=" + value + "; HttpOnly; SameSite=Lax; Path=/; Max-Age=" +
-           to_string(max_age) + "\r\n";
+           to_string(max_age) + (secure ? "; Secure" : "") + "\r\n";
 }
 
 // Finds the session in the DB and fills req.user_id / user_name / cart_count.

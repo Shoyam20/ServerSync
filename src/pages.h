@@ -13,7 +13,8 @@ extern const string BUDGET_SQL;     // the home page's "Budget picks" query
 
 // ---- pages.cpp: layout, responses, request fields, small formatting helpers, sessions, categories cache ----
 void clear_category_cache();
-string session_cookie(const string& value, int max_age);
+bool is_https(const Request& req);
+string session_cookie(const string& value, int max_age, bool secure);
 vector<vector<string>> get_categories(bool allow_db);
 string category_emoji(const string& name);
 string rupees(long long cents);
