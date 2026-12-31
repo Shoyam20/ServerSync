@@ -1,4 +1,5 @@
 #include "platform.h"   // secure_random, sleep_ms, local_time (Windows / Linux)
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -164,6 +165,65 @@ static string login_form(const string& email) {
     return render("login", {{"email", email}});
 }
 
+// ---- login rate limit (per email) ----
+// LOGIN_MAX_FAILS wrong passwords within LOGIN_FAIL_WINDOW_SECONDS lock that email for LOGIN_LOCK_SECONDS. The key is the email
+// as typed, not the account, so an unknown email is limited exactly like a real one (the answer never shows which exists).
+// In memory only: a restart forgets it (fine for a lock of a minute). steady_clock: a change of the PC clock cannot end a lock.
+using LoginClock = chrono::steady_clock;
+struct LoginTrack {
+    int fails = 0;                          // Failures since first_fail (only while that is within the window).
+    LoginClock::time_point first_fail;
+    LoginClock::time_point locked_until;    // Default (epoch) = never locked.
+};
+static map<string, LoginTrack> login_track;
+static mutex login_track_lock;              // Every worker thread logs people in.
+
+// MySQL compares emails case-insensitively, so "A@x.com" and "a@x.com" are one account: one counter. Cut at 254 characters
+// (the longest valid email), or a 1 MB "email" in the form would be kept 10000 times.
+static string login_key(const string& email) {
+    return lower_ascii(trim(email)).substr(0, 254);
+}
+
+// Nothing left to remember: no lock running and no failure inside the window (also a lock that is over: it starts from zero).
+static bool login_expired(const LoginTrack& t, LoginClock::time_point now) {
+    if (t.locked_until > now) return false;
+    return t.locked_until != LoginClock::time_point() || now - t.first_fail >= chrono::seconds(LOGIN_FAIL_WINDOW_SECONDS);
+}
+
+// Seconds this email is still locked (rounded up, for Retry-After); 0 = not locked.
+static int login_locked_for(const string& email) {
+    auto now = LoginClock::now();
+    lock_guard<mutex> g(login_track_lock);
+    auto it = login_track.find(login_key(email));
+    if (it == login_track.end() || it->second.locked_until <= now) return 0;
+    auto left = chrono::duration_cast<chrono::milliseconds>(it->second.locked_until - now).count();
+    return (int)((left + 999) / 1000);
+}
+
+static void login_failed(const string& email) {
+    auto now = LoginClock::now();
+    string key = login_key(email);
+    lock_guard<mutex> g(login_track_lock);
+    auto it = login_track.find(key);
+    if (it == login_track.end()) {
+        if ((int)login_track.size() >= LOGIN_TRACK_MAX) {
+            for (auto e = login_track.begin(); e != login_track.end();)   // Full: first drop what is over.
+                e = login_expired(e->second, now) ? login_track.erase(e) : next(e);
+            if ((int)login_track.size() >= LOGIN_TRACK_MAX) return;     // Still full: this email is not tracked (no unbounded growth).
+        }
+        it = login_track.emplace(key, LoginTrack()).first;
+    }
+    LoginTrack& t = it->second;
+    if (t.locked_until > now) return;       // Already locked (two requests passed the check at once): the lock does not grow.
+    if (login_expired(t, now)) t = LoginTrack{0, now, LoginClock::time_point()};   // New entry or old one over: a new window starts.
+    if (++t.fails >= LOGIN_MAX_FAILS) t.locked_until = now + chrono::seconds(LOGIN_LOCK_SECONDS);
+}
+
+static void login_succeeded(const string& email) {
+    lock_guard<mutex> g(login_track_lock);
+    login_track.erase(login_key(email));
+}
+
 // Simple email check: one '@', text on both sides, no spaces.
 static bool email_ok(const string& e) {
     size_t at = e.find('@');
@@ -239,6 +299,15 @@ int login_page(SOCKET client, const Request& req) {
     string pass = field(req, "password");
     const string bad = "Invalid email or password.";   // Same message for a wrong email or a wrong password.
 
+    // Locked email: refuse before the DB query and the password hash, so a flood of guesses costs us (almost) nothing.
+    // A right password is refused too: otherwise the lock would only slow down the guessing.
+    int wait = login_locked_for(email);
+    if (wait > 0) {
+        log_tag("PAGE", "login locked");    // No email in the log (it may be a password typed into the wrong field).
+        return send_page(client, req, 429, "Login", login_form(email), "Retry-After: " + to_string(wait) + "\r\n",
+                         flash_text("err", "Too many failed attempts. Please wait " + to_string(wait) + " seconds and try again."));
+    }
+
     // Load the user and the saved password (hash) by email, then compare in C++ with verify_password. This used to be done in
     // SQL with "AND BINARY password = ?", but the database cannot compare against a salted hash (every hash has its own salt).
     vector<vector<string>> rows;
@@ -254,9 +323,11 @@ int login_page(SOCKET client, const Request& req) {
         ok = verify_password(pass, rows[0][1]);
     }
     if (!ok) {
+        login_failed(email);            // Unknown email or wrong password: counted the same way.
         log_tag("PAGE", "login failed");
         return send_page(client, req, 401, "Login", login_form(email), "", flash_text("err", bad));
     }
+    login_succeeded(email);
     string uid = rows[0][0];             // Password rules are never checked at login: old passwords keep working.
     const string stored = rows[0][1];
 
