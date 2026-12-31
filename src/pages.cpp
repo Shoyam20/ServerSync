@@ -237,7 +237,17 @@ string error_content(const string& msg, const string& detail_html) {
     return render("error", {{"message", msg}, {"detail", detail_html}});
 }
 
+static const string BUSY_MESSAGE = "The shop is busy right now. Please try again in a moment.";
+
 int error_page(SOCKET client, const Request& req, int status, const string& msg) {
+    // A 500 caused by "no free pooled connection" is overload, not a bug: tell the client to try again (503), like a busy checkout.
+    if (status == 500 && db_pool_busy()) return error_page(client, req, 503, BUSY_MESSAGE);
+    if (status == 503) {
+        // allow_db = false: the pool is what is short, so the nav must not wait for a connection again (cached categories only).
+        send_response(client, 503, HTML, page(req, msg, error_content(msg), "", "", true, false),
+                      with_cookie_fix(req, "Retry-After: 2\r\n"));
+        return 503;
+    }
     return send_page(client, req, status, msg, error_content(msg));
 }
 
@@ -485,15 +495,17 @@ static void load_user_on(MYSQL* m, Request& req, const string& sid) {
 
 // On every request: find the session from the cookie and fill req.user_id / user_name.
 // All session queries of this request use one connection: get_conn first, put_conn last.
-static void load_user(Request& req) {
+// false = all pooled connections busy: the request gets 503. Going on as anonymous would show a logged-in user the login page.
+static bool load_user(Request& req) {
     auto it = req.cookies.find(COOKIE_NAME);
-    if (it == req.cookies.end() || !looks_like_session_id(it->second)) return;   // No cookie: no need to ask the DB.
+    if (it == req.cookies.end() || !looks_like_session_id(it->second)) return true;   // No cookie: no need to ask the DB.
 
     int id = 0;
     MYSQL* m = get_conn(id);
-    if (m == nullptr) return;           // No connection: treat as anonymous.
+    if (m == nullptr) return !db_pool_busy();   // Any other failure: treat as anonymous (as before).
     load_user_on(m, req, it->second);
     put_conn(id);                       // The connection goes back whether or not load_user_on returned early.
+    return true;
 }
 
 
@@ -591,6 +603,9 @@ static bool debug_routes_on() {
 
 // Sends the page for the path; returns the status code.
 int route(SOCKET client, Request& req) {
+    // The busy flag is per worker thread: a pool timeout in this worker's previous request must not turn this one's 500s into 503.
+    db_pool_busy_reset();
+
     // /metrics needs no login or session (and no DB): handled before load_user.
     if (req.path == "/metrics") return metrics_page(client, req, false);
     if (req.path == "/metrics.json") return metrics_page(client, req, true);
@@ -603,7 +618,7 @@ int route(SOCKET client, Request& req) {
         return 200;
     }
 
-    load_user(req);                     // First find out who it is (on every request).
+    if (!load_user(req)) return error_page(client, req, 503, BUSY_MESSAGE);   // First find out who it is (on every request).
     const string& path = req.path;
 
     if (path == "/admin" || path.rfind("/admin/", 0) == 0) return admin_route(client, req);   // The guard is inside admin_route.

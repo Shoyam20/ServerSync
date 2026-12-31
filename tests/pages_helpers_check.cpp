@@ -27,6 +27,9 @@ static long long fake_now = 1000000;      // tests move the clock to check the c
 long long now_us() { return fake_now; }
 MYSQL* get_conn(int& id) { id = 0; return nullptr; }
 void put_conn(int) {}
+static bool fake_pool_busy = false;             // true = "every get_conn timed out" (all pooled connections busy)
+bool db_pool_busy() { return fake_pool_busy; }
+void db_pool_busy_reset() {}                    // a test sets fake_pool_busy itself; route() must not clear it
 bool db_select(const string&, const vector<string>&, vector<vector<string>>&, int*) { return false; }
 int db_exec(const string&, const vector<string>&, int*) { return -1; }
 bool db_scalar(const string&, string&, int*) { return false; }
@@ -294,6 +297,25 @@ int main() {
     problem = "x"; cart_add_calls = 0;
     cart_add_steps(nullptr, 3, "7", "1", msg, problem);
     check("server: with stock 5 the add goes through", to_string(cart_add_calls), "1");
+
+    // ---- all pooled connections busy (get_conn timed out): 503 + Retry-After; any other DB failure stays as before ----
+    auto pool_get = [](const string& path, bool cookie) {
+        Request r;
+        r.method = "GET"; r.path = path; r.target = path; r.client_ip = "127.0.0.1";
+        if (cookie) r.cookies[COOKIE_NAME] = string(64, 'a');       // looks like a session id: load_user asks the DB
+        sent_status = 0; sent_body = ""; sent_type = ""; sent_extra = "";
+        return to_string(route(0, r));
+    };
+    const string busy_msg = "The shop is busy right now. Please try again in a moment.";
+    fake_pool_busy = true;
+    check("pool busy: a request with a session cookie gets 503 (not the page as an anonymous user)", pool_get("/cart", true), "503");
+    yes("pool busy: ... with Retry-After: 2 and the busy message", has(sent_extra, "Retry-After: 2\r\n") && has(sent_body, busy_msg), sent_extra);
+    check("pool busy: a page whose query failed (would be 500 Database error) gets 503", pool_get("/products", false), "503");
+    yes("pool busy: ... with Retry-After: 2 and the busy message", has(sent_extra, "Retry-After: 2\r\n") && has(sent_body, busy_msg), sent_extra);
+    fake_pool_busy = false;
+    check("pool not busy: a failed query stays 500", pool_get("/products", false), "500");
+    yes("pool not busy: ... without Retry-After", !has(sent_extra, "Retry-After"), sent_extra);
+    check("pool not busy: no connection for the session = anonymous, as before (/cart -> /login)", pool_get("/cart", true), "302");
 
     cout << "FAILURES: " << fails << endl;
     return fails ? 1 : 0;
