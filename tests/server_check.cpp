@@ -186,6 +186,39 @@ int main() {
     check("POST static: 405 and Allow: GET, HEAD", first_line(res) == "HTTP/1.1 405 Method Not Allowed" &&
                                                     res.find("Allow: GET, HEAD\r\n") != string::npos, first_line(res));
 
+    // ---------------- D. security headers: on every kind of response, each exactly once ----------------
+    // Counted only in the header part (before the blank line), so a body that happens to contain the text does not count.
+    auto head_part = [](const string& r) { size_t e = r.find("\r\n\r\n"); return e == string::npos ? r : r.substr(0, e + 2); };
+    auto count_of = [](const string& hay, const string& needle) {
+        int c = 0;
+        for (size_t p = hay.find(needle); p != string::npos; p = hay.find(needle, p + 1)) c++;
+        return c;
+    };
+    const vector<string> sec = {"X-Content-Type-Options: nosniff\r\n", "X-Frame-Options: DENY\r\n", "Referrer-Policy: same-origin\r\n"};
+    { ofstream(dir / "style.css", ios::binary) << "body{color:red}"; }
+    load_static_files(dir.string());
+    vector<pair<string, string>> kinds = {
+        {"page (route)", "GET /hello HTTP/1.1\r\nHost: t\r\n\r\n"},
+        {"static file", "GET /static/style.css HTTP/1.1\r\n\r\n"},
+        {"HEAD static", "HEAD /static/style.css HTTP/1.1\r\n\r\n"},
+        {"HEAD 404", "HEAD /static/missing.css HTTP/1.1\r\n\r\n"},
+        {"404", "GET /static/missing.css HTTP/1.1\r\n\r\n"},
+        {"405", "POST /static/style.css HTTP/1.1\r\nContent-Length: 0\r\n\r\n"},
+        {"400 error page", "GARBAGE\r\n\r\n"},
+    };
+    for (auto& [label, raw] : kinds) {
+        string h = head_part(full_request(raw));
+        bool ok = true;
+        string detail;
+        for (auto& s : sec) {
+            int c = count_of(h, s);
+            if (c != 1) { ok = false; detail += s.substr(0, s.size() - 2) + " x" + to_string(c) + "; "; }
+        }
+        check("security headers once: " + label, ok, first_line(h) + " | " + detail);
+    }
+    check("no Content-Security-Policy (inline style attributes must keep working)",
+          head_part(full_request("GET /hello HTTP/1.1\r\n\r\n")).find("Content-Security-Policy") == string::npos);
+
     filesystem::remove_all(dir, ec);
     net_cleanup();
     cout << (fails == 0 ? "ALL OK" : "SOME FAILED") << endl;

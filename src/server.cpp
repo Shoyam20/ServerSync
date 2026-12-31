@@ -269,10 +269,18 @@ static string reason(int status) {
 
 // Status line + headers + the blank line that ends them, without the body.
 // Content-Length must equal the body size in bytes (also for HEAD, where the body itself is not sent).
+// Every response (pages, static files, errors, HEAD) gets the same three security headers here, so none can be forgotten:
+//   nosniff         = the browser uses our Content-Type and never guesses (an uploaded/served text cannot be run as a script);
+//   DENY            = no other site can show our pages in a frame (clickjacking: a hidden "Place order" button under a fake one);
+//   same-origin     = the full URL (e.g. /orders?id=..) is sent as Referer only to our own site, nothing to other sites.
+// No Content-Security-Policy: product cards use inline style="" attributes, which a CSP would block.
 static string response_head(int status, const string& type, size_t length, const string& extra) {
     return "HTTP/1.1 " + to_string(status) + " " + reason(status) + "\r\n"
            "Content-Type: " + type + "\r\n"
            "Content-Length: " + to_string(length) + "\r\n"
+           "X-Content-Type-Options: nosniff\r\n"
+           "X-Frame-Options: DENY\r\n"
+           "Referrer-Policy: same-origin\r\n"
            "Connection: close\r\n" + extra +
            "\r\n";
 }
